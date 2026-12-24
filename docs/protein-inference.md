@@ -62,16 +62,19 @@ The default preserves Prozor's deterministic group-size and accession rule.
 Sequence coverage, database scores, and quantitative correlation are promising
 experimental evidence, but are not silently applied by the production API.
 
-## Subsumed proteins
+## Winning and subsumed proteins
 
-With the default `subsume=True`, a protein supported only by a subset of the
-selected group's peptide evidence is retained in that group. Set
-`subsume=False` to report only proteins with the winning evidence signature.
+With the default `subsume=True`, each group exposes its `winning_proteins`, `subsumed_proteins`, and assigned `peptides`. Winners share the remaining peptide evidence selected in that round. A subsumed protein joins the group whose winners cover its last unexplained peptide, even if earlier groups covered some of its other peptides. Both protein lists are sorted by accession.
 
 ```python
-groups = greedy_parsimony(edges, subsume=False)
-peptide_to_group = groups.to_dict()
+group = result.groups[0]
+assert group.winning_proteins == ["P1"]
+assert group.subsumed_proteins == ["P2"]
+winning_group_id = ";".join(group.winning_proteins)
+peptide_to_group = result.to_dict()  # Both peptides map to "P1;P2".
 ```
+
+The combined `proteins`, `protein_id`, `n_proteins`, and `to_dict()` include both roles. Use `subsume=False` for groups whose combined membership contains only winners and whose `subsumed_proteins` lists are empty.
 
 ## Interpretation boundary
 

@@ -1,5 +1,11 @@
 # Changes
 
+## Unreleased
+
+- Greedy protein groups expose `winning_proteins` and `subsumed_proteins` alongside their assigned `peptides`. The existing combined membership, group identifiers, counts, and peptide mappings are preserved.
+
+## Releases
+
 - 2026-11-21: 0.1.2: releases the documentation and build changes since 0.1.1: `uv.lock` no longer committed, ruff and pyright pinned exactly, Carpet Scan dropped from the dev group, docs install from PyPI and describe `prozor.api`; no code change.
 
 - 2026-10-05: `uv.lock` is no longer committed: `make sync` and CI resolve the environment from `pyproject.toml`, `make check` drops `uv lock --check`, CI caches by `pyproject.toml`, and the dev group pins `ruff==0.16.10` and `pyright==1.1.414` so lint and type results stay stable.

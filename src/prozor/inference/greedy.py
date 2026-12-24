@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from prozor.inference.ties import (
     TieCandidate,
@@ -16,14 +16,28 @@ type PeptideProteinEdge = tuple[str, str]
 
 @dataclass(slots=True)
 class ProteinGroup:
-    """Proteins selected together and the peptides assigned to them."""
+    """Proteins selected together and the peptides assigned to them.
+
+    Attributes:
+        proteins: Combined list of winning and subsumed protein identifiers.
+        peptides: Peptides assigned to the group.
+        subsumed_proteins: Members whose last unexplained peptides were covered
+            by the winners. Defaults to an empty list.
+    """
 
     proteins: list[str]
     peptides: list[str]
+    subsumed_proteins: list[str] = field(default_factory=list[str])
+
+    @property
+    def winning_proteins(self) -> list[str]:
+        """Return the members selected together for identical remaining evidence."""
+        subsumed = set(self.subsumed_proteins)
+        return [protein for protein in self.proteins if protein not in subsumed]
 
     @property
     def protein_id(self) -> str:
-        """Return the semicolon-joined protein group identifier."""
+        """Return the semicolon-joined identifier of all group members."""
         return ";".join(self.proteins)
 
     @property
@@ -65,7 +79,7 @@ class GreedyResult:
         return len({peptide for group in self.groups for peptide in group.peptides})
 
     def to_dict(self) -> dict[str, str]:
-        """Return a peptide-to-protein-group mapping."""
+        """Map each peptide to its group identifier, including subsumed members."""
         return {peptide: group.protein_id for group in self.groups for peptide in group.peptides}
 
 
@@ -90,11 +104,13 @@ def greedy_parsimony(
     Args:
         edges: Peptide and protein identifier pairs.
         resolve_tie: Operation selecting one consequential tie candidate.
-        subsume: Whether proteins supported by a subset of selected evidence
-            remain in the selected group.
+        subsume: Whether to include proteins whose last unexplained peptides
+            are covered by the winners. If false, each group's
+            ``subsumed_proteins`` list is empty.
 
     Returns:
-        Deterministically ordered inferred protein groups.
+        Deterministically ordered groups with sorted winning and subsumed
+        protein identifiers and assigned peptides.
     """
     peptides, proteins, peptide_proteins, protein_peptides = _build_incidence(edges)
     active_peptides = set(range(len(peptides)))
@@ -129,8 +145,9 @@ def greedy_parsimony(
             group_indices = tuple(sorted((*selection.winners, *subsumed)))
             groups.append(
                 ProteinGroup(
-                    proteins=sorted(proteins[index] for index in group_indices),
+                    proteins=[proteins[index] for index in group_indices],
                     peptides=sorted(peptides[index] for index in selection.covered_peptides),
+                    subsumed_proteins=[proteins[index] for index in subsumed],
                 )
             )
             active_peptides.difference_update(selection.covered_peptides)

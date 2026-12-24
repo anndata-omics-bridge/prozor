@@ -35,7 +35,8 @@ def test_disjoint_equal_candidates_are_ordered_without_tie_resolution() -> None:
     assert [group.protein_id for group in result] == ["PROT_A", "PROT_B"]
 
 
-def test_overlapping_nonidentical_tie_is_injected() -> None:
+@pytest.mark.parametrize("subsume", [True, False])
+def test_overlapping_nonidentical_tie_is_injected(subsume: bool) -> None:
     received: list[tuple[TieCandidate, ...]] = []
 
     def choose_b(candidates: Sequence[TieCandidate]) -> TieCandidate:
@@ -52,10 +53,17 @@ def test_overlapping_nonidentical_tie_is_injected() -> None:
             ("p4", "C"),
         ],
         resolve_tie=choose_b,
-        subsume=False,
+        subsume=subsume,
     )
     assert received
-    assert result.groups[0].protein_id == "B"
+    assert [group.winning_proteins for group in result] == (
+        [["C"], ["B"]] if subsume else [["B"], ["C"]]
+    )
+    groups = {group.winning_proteins[0]: group for group in result}
+    assert groups["B"].subsumed_proteins == []
+    assert groups["B"].peptides == ["p1", "p3"]
+    assert groups["C"].subsumed_proteins == (["A"] if subsume else [])
+    assert groups["C"].peptides == ["p2", "p4"]
     assert result.n_groups == 2
 
 
@@ -71,18 +79,75 @@ def test_resolver_must_return_a_received_candidate() -> None:
 
 
 def test_duplicate_and_input_order_do_not_change_result() -> None:
-    edges = [("p1", "B"), ("p2", "A"), ("p1", "B"), ("p3", "A")]
-    assert greedy_parsimony(edges).to_dict() == greedy_parsimony(reversed(edges)).to_dict()
+    edges = [("p1", "B"), ("p2", "A"), ("p2", "B"), ("p1", "B"), ("p3", "A")]
+    result = greedy_parsimony(edges)
+    assert result == greedy_parsimony(reversed(edges)) == greedy_parsimony(set(edges))
+    assert [group.winning_proteins for group in result] == [["A"], ["B"]]
+    assert [group.subsumed_proteins for group in result] == [[], []]
 
 
-def test_subsumed_proteins_are_explicitly_configurable() -> None:
-    edges = [("PEP1", "PROT1"), ("PEP2", "PROT1"), ("PEP1", "PROT2")]
-    assert greedy_parsimony(edges, subsume=True).groups[0].proteins == ["PROT1", "PROT2"]
-    assert greedy_parsimony(edges, subsume=False).groups[0].proteins == ["PROT1"]
+@pytest.mark.parametrize(
+    ("extra_edges", "winners", "subsumed"),
+    [
+        ([], ["O43524"], ["A0A2Z4LIS9"]),
+        ([("AALQTAPESADDSPSQLSK", "A0A2Z4LIS9")], ["A0A2Z4LIS9", "O43524"], []),
+    ],
+    ids=["strict_subset", "identical_evidence"],
+)
+def test_astral_winning_and_subsumed_proteins(
+    extra_edges: list[tuple[str, str]], winners: list[str], subsumed: list[str]
+) -> None:
+    edges = [
+        ("NAWGNLSYADLITR", "O43524"),
+        ("NAWGNLSYADLITR", "A0A2Z4LIS9"),
+        ("AALQTAPESADDSPSQLSK", "O43524"),
+        *extra_edges,
+    ]
+    result = greedy_parsimony(edges)
+    [group] = result.groups
+    assert group.winning_proteins == winners
+    assert group.subsumed_proteins == subsumed
+    assert group.proteins == ["A0A2Z4LIS9", "O43524"]
+    assert group.protein_id == "A0A2Z4LIS9;O43524"
+    assert group.peptides == ["AALQTAPESADDSPSQLSK", "NAWGNLSYADLITR"]
+    assert (result.n_groups, result.n_proteins, result.n_peptides) == (1, 2, 2)
+    assert result.to_dict() == dict.fromkeys(group.peptides, "A0A2Z4LIS9;O43524")
+
+    winner_only = greedy_parsimony(edges, subsume=False)
+    [winner_group] = winner_only.groups
+    assert winner_group.winning_proteins == winner_group.proteins == winners
+    assert winner_group.subsumed_proteins == []
+    assert winner_only.to_dict() == dict.fromkeys(group.peptides, ";".join(winners))
 
 
-def test_empty_edges_produce_empty_result() -> None:
-    result = greedy_parsimony([])
+def test_protein_is_subsumed_when_its_last_peptide_is_assigned() -> None:
+    result = greedy_parsimony(
+        [
+            ("p1", "A"),
+            ("p2", "A"),
+            ("p3", "A"),
+            ("p4", "B"),
+            ("p5", "B"),
+            ("p6", "AA"),
+            ("p7", "AA"),
+            ("p1", "SHARED"),
+            ("p4", "SHARED"),
+            ("p5", "ZZZ"),
+        ],
+        resolve_tie=_UnexpectedResolver(),
+    )
+    assert [group.protein_id for group in result] == ["A", "B;SHARED;ZZZ", "AA"]
+    assert [group.winning_proteins for group in result] == [["A"], ["B"], ["AA"]]
+    assert [group.subsumed_proteins for group in result] == [[], ["SHARED", "ZZZ"], []]
+    assert [group.peptides for group in result] == [["p1", "p2", "p3"], ["p4", "p5"], ["p6", "p7"]]
+    assert (result.n_groups, result.n_proteins, result.n_peptides) == (3, 5, 7)
+
+
+@pytest.mark.parametrize("subsume", [True, False])
+def test_empty_edges_produce_empty_result(subsume: bool) -> None:
+    result = greedy_parsimony([], subsume=subsume)
+    assert result.groups == []
+    assert result.to_dict() == {}
     assert result.n_groups == 0
     assert result.n_peptides == 0
     assert result.n_proteins == 0
@@ -121,7 +186,9 @@ def test_current_r_prozor_fixture_after_group_canonicalization() -> None:
 
 
 def test_protein_group_properties() -> None:
-    group = ProteinGroup(proteins=["P1", "P2"], peptides=["PEP1", "PEP2"])
+    group = ProteinGroup(["P1", "P2"], ["PEP1", "PEP2"])
+    assert group.winning_proteins == ["P1", "P2"]
+    assert group.subsumed_proteins == []
     assert group.protein_id == "P1;P2"
     assert group.n_proteins == 2
     assert group.n_peptides == 2
