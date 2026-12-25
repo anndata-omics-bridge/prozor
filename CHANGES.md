@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 0.1.3
 
 - Greedy protein groups expose `winning_proteins` and `subsumed_proteins` alongside their assigned `peptides`. The existing combined membership, group identifiers, counts, and peptide mappings are preserved.
 
